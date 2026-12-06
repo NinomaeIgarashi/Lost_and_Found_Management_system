@@ -1,0 +1,474 @@
+{% extends "portal/base.html" %}
+
+{% block title %}Browse Items{% endblock %}
+
+{% block extra_css %}
+<style>
+    #items-grid-wrapper {
+        transition: opacity 0.18s ease;
+    }
+
+    #items-grid-wrapper.is-loading {
+        opacity: 0.45;
+        pointer-events: none;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h1 class="h4 fw-semibold mb-1" style="color: var(--ua-navy);">Browse Lost &amp; Found Items</h1>
+        <p id="items-count-label" class="text-muted small mb-0">Showing {{ items|length }} item{{ items|length|pluralize }}</p>
+    </div>
+    <a href="{% url 'item_create' %}" class="btn btn-navy btn-sm">
+        <i class="bi bi-plus-circle me-1"></i>Report New Item
+    </a>
+</div>
+
+<!-- Dynamic Fetch API Feedback Container -->
+<div id="api-feedback" class="mb-3 d-none"></div>
+
+<!-- Hidden CSRF token fallback for Fetch API requests -->
+<div class="d-none">{% csrf_token %}</div>
+
+<!-- Simple Filter Bar -->
+<div class="portal-card p-3 mb-4">
+    <form id="item-filter-form" method="get" action="{% url 'item_list' %}" class="row g-2 align-items-end">
+        <div class="col-12 col-md-4">
+            <label for="search-input" class="form-label small fw-medium mb-1">Search</label>
+            <input
+                type="text"
+                id="search-input"
+                name="q"
+                value="{{ query }}"
+                class="form-control form-control-sm"
+                placeholder="Tracking code, title, location..."
+                autocomplete="off"
+            >
+        </div>
+        <div class="col-6 col-md-2">
+            <label for="filter-category" class="form-label small fw-medium mb-1">Category</label>
+            <select id="filter-category" name="category" class="form-select form-select-sm">
+                <option value="">All Categories</option>
+                {% for cat in categories %}
+                    <option value="{{ cat.id }}" {% if selected_category == cat.id|stringformat:"s" %}selected{% endif %}>
+                        {{ cat.name }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label for="filter-report-type" class="form-label small fw-medium mb-1">Report Type</label>
+            <select id="filter-report-type" name="report_type" class="form-select form-select-sm">
+                <option value="">All Types</option>
+                {% for val, label in report_type_choices %}
+                    <option value="{{ val }}" {% if selected_report_type == val %}selected{% endif %}>
+                        {{ label }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label for="filter-status" class="form-label small fw-medium mb-1">Status</label>
+            <select id="filter-status" name="status" class="form-select form-select-sm">
+                <option value="">All Statuses</option>
+                {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if selected_status == val %}selected{% endif %}>
+                        {{ label }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2 d-flex gap-2">
+            <button type="submit" id="btn-filter" class="btn btn-navy btn-sm flex-grow-1">
+                <i class="bi bi-funnel me-1"></i>Filter
+            </button>
+            <button
+                type="button"
+                id="btn-clear-filters"
+                class="btn btn-outline-secondary btn-sm {% if not has_filters %}d-none{% endif %}"
+                title="Reset filters"
+            >
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
+    </form>
+</div>
+
+<!-- Items Grid -->
+<div id="items-grid-wrapper">
+    {% if items %}
+        <div class="row g-3" id="items-grid">
+            {% for item in items %}
+                <div class="col-12 col-md-6 col-lg-4" data-item-card="{{ item.pk }}">
+                    <div class="portal-card h-100 d-flex flex-column overflow-hidden">
+                        {% if item.image %}
+                            <img
+                                src="{{ item.image.url }}"
+                                alt="{{ item.title }}"
+                                class="w-100 border-bottom"
+                                style="height: 170px; object-fit: cover;"
+                            >
+                        {% else %}
+                            <div
+                                class="w-100 bg-light border-bottom d-flex flex-column align-items-center justify-content-center text-muted"
+                                style="height: 170px;"
+                            >
+                                <i class="bi bi-image fs-2 opacity-50"></i>
+                                <span class="small mt-1">No photo uploaded</span>
+                            </div>
+                        {% endif %}
+
+                        <div class="p-3 d-flex flex-column flex-grow-1">
+                            <div class="d-flex justify-content-between align-items-center mb-2 gap-1">
+                                <code class="small">{{ item.tracking_code }}</code>
+                                <div class="d-flex gap-1">
+                                    {% if item.report_type == 'FOUND' %}
+                                        <span class="badge text-bg-primary">Found</span>
+                                    {% else %}
+                                        <span class="badge text-bg-secondary">Lost</span>
+                                    {% endif %}
+
+                                    {% if item.status == 'RETURNED' %}
+                                        <span class="badge text-bg-success" data-status-badge>Returned</span>
+                                    {% elif item.status == 'PENDING' %}
+                                        <span class="badge text-bg-warning text-dark" data-status-badge>Claim Pending</span>
+                                    {% else %}
+                                        <span class="badge text-bg-light text-dark border" data-status-badge>Unclaimed</span>
+                                    {% endif %}
+                                </div>
+                            </div>
+
+                            <h2 class="h6 fw-semibold mb-1" style="color: var(--ua-navy);">
+                                <a href="{% url 'item_detail' item.pk %}" class="text-decoration-none" style="color: inherit;">
+                                    {{ item.title }}
+                                </a>
+                            </h2>
+                            <div class="small text-muted mb-2">
+                                <i class="bi bi-tag me-1"></i>{{ item.category.name }}
+                            </div>
+
+                            <p class="small text-secondary mb-3 flex-grow-1">
+                                {{ item.description|truncatechars:105 }}
+                            </p>
+
+                            <div class="border-top pt-2 mt-auto d-flex flex-wrap justify-content-between align-items-center gap-2 small text-muted">
+                                <span><i class="bi bi-geo-alt me-1"></i>{{ item.location }}</span>
+                                <div class="d-flex gap-1">
+                                    {% if item.status != 'RETURNED' %}
+                                        <button
+                                            type="button"
+                                            class="btn btn-outline-success btn-sm btn-mark-returned"
+                                            data-item-id="{{ item.pk }}"
+                                            data-tracking-code="{{ item.tracking_code }}"
+                                        >
+                                            <i class="bi bi-check2-circle me-1"></i>Mark Returned
+                                        </button>
+                                    {% endif %}
+                                    <a href="{% url 'item_detail' item.pk %}" class="btn btn-outline-secondary btn-sm">
+                                        Details
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="portal-card p-5 text-center">
+            <i class="bi bi-inbox fs-1 text-muted opacity-50"></i>
+            <h2 class="h6 fw-semibold mt-3 mb-1" style="color: var(--ua-navy);">No matching items found</h2>
+            <p class="text-muted small mb-3">
+                {% if has_filters %}
+                    Try adjusting or clearing your search and filter criteria.
+                {% else %}
+                    There are no reported items in the system yet.
+                {% endif %}
+            </p>
+            {% if has_filters %}
+                <a href="{% url 'item_list' %}" class="btn btn-outline-secondary btn-sm">Clear Filters</a>
+            {% else %}
+                <a href="{% url 'item_create' %}" class="btn btn-navy btn-sm">Report First Item</a>
+            {% endif %}
+        </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const filterForm = document.getElementById("item-filter-form");
+    const searchInput = document.getElementById("search-input");
+    const categorySelect = document.getElementById("filter-category");
+    const reportTypeSelect = document.getElementById("filter-report-type");
+    const statusSelect = document.getElementById("filter-status");
+    const clearBtn = document.getElementById("btn-clear-filters");
+    const gridWrapper = document.getElementById("items-grid-wrapper");
+    const countLabel = document.getElementById("items-count-label");
+    const feedbackEl = document.getElementById("api-feedback");
+
+    let debounceTimer = null;
+    let activeController = null;
+
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== "") {
+            const cookies = document.cookie.split(";");
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + "=")) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+
+    function getCsrfToken() {
+        const cookieToken = getCookie("csrftoken");
+        if (cookieToken) {
+            return cookieToken;
+        }
+        const inputEl = document.querySelector("input[name='csrfmiddlewaretoken']");
+        return inputEl ? inputEl.value : "";
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement("div");
+        div.textContent = text == null ? "" : String(text);
+        return div.innerHTML;
+    }
+
+    function truncateText(text, maxLen) {
+        const str = String(text || "");
+        return str.length > maxLen ? str.slice(0, maxLen - 1) + "\u2026" : str;
+    }
+
+    function showFeedback(message, type) {
+        const alertType = type || "success";
+        const icon = alertType === "success" ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill";
+        feedbackEl.className = "mb-3";
+        feedbackEl.innerHTML = `
+            <div class="alert alert-${alertType} alert-dismissible fade show py-2 px-3 small mb-0" role="alert">
+                <i class="bi ${icon} me-2"></i>${escapeHtml(message)}
+                <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close" style="padding: 0.75rem;"></button>
+            </div>
+        `;
+    }
+
+    function renderStatusBadge(status, label) {
+        if (status === "RETURNED") {
+            return `<span class="badge text-bg-success" data-status-badge>Returned</span>`;
+        }
+        if (status === "PENDING") {
+            return `<span class="badge text-bg-warning text-dark" data-status-badge>Claim Pending</span>`;
+        }
+        return `<span class="badge text-bg-light text-dark border" data-status-badge>${escapeHtml(label || "Unclaimed")}</span>`;
+    }
+
+    function renderReportTypeBadge(reportType) {
+        if (reportType === "FOUND") {
+            return `<span class="badge text-bg-primary">Found</span>`;
+        }
+        return `<span class="badge text-bg-secondary">Lost</span>`;
+    }
+
+    function renderItemCard(item) {
+        const mediaHtml = item.image_url
+            ? `<img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.title)}" class="w-100 border-bottom" style="height: 170px; object-fit: cover;">`
+            : `<div class="w-100 bg-light border-bottom d-flex flex-column align-items-center justify-content-center text-muted" style="height: 170px;">
+                    <i class="bi bi-image fs-2 opacity-50"></i>
+                    <span class="small mt-1">No photo uploaded</span>
+               </div>`;
+
+        const markReturnedBtn = item.status !== "RETURNED"
+            ? `<button type="button" class="btn btn-outline-success btn-sm btn-mark-returned" data-item-id="${item.id}" data-tracking-code="${escapeHtml(item.tracking_code)}">
+                    <i class="bi bi-check2-circle me-1"></i>Mark Returned
+               </button>`
+            : "";
+
+        return `
+            <div class="col-12 col-md-6 col-lg-4" data-item-card="${item.id}">
+                <div class="portal-card h-100 d-flex flex-column overflow-hidden">
+                    ${mediaHtml}
+                    <div class="p-3 d-flex flex-column flex-grow-1">
+                        <div class="d-flex justify-content-between align-items-center mb-2 gap-1">
+                            <code class="small">${escapeHtml(item.tracking_code)}</code>
+                            <div class="d-flex gap-1">
+                                ${renderReportTypeBadge(item.report_type)}
+                                ${renderStatusBadge(item.status, item.status_display)}
+                            </div>
+                        </div>
+                        <h2 class="h6 fw-semibold mb-1" style="color: var(--ua-navy);">
+                            <a href="${escapeHtml(item.detail_url)}" class="text-decoration-none" style="color: inherit;">
+                                ${escapeHtml(item.title)}
+                            </a>
+                        </h2>
+                        <div class="small text-muted mb-2">
+                            <i class="bi bi-tag me-1"></i>${escapeHtml(item.category_name)}
+                        </div>
+                        <p class="small text-secondary mb-3 flex-grow-1">
+                            ${escapeHtml(truncateText(item.description, 105))}
+                        </p>
+                        <div class="border-top pt-2 mt-auto d-flex flex-wrap justify-content-between align-items-center gap-2 small text-muted">
+                            <span><i class="bi bi-geo-alt me-1"></i>${escapeHtml(item.location)}</span>
+                            <div class="d-flex gap-1">
+                                ${markReturnedBtn}
+                                <a href="${escapeHtml(item.detail_url)}" class="btn btn-outline-secondary btn-sm">Details</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    function updateClearButtonVisibility() {
+        const hasFilters = Boolean(
+            searchInput.value.trim() ||
+            categorySelect.value ||
+            reportTypeSelect.value ||
+            statusSelect.value
+        );
+        clearBtn.classList.toggle("d-none", !hasFilters);
+    }
+
+    function buildQueryParams() {
+        const params = new URLSearchParams();
+        const q = searchInput.value.trim();
+        if (q) params.set("q", q);
+        if (categorySelect.value) params.set("category", categorySelect.value);
+        if (reportTypeSelect.value) params.set("report_type", reportTypeSelect.value);
+        if (statusSelect.value) params.set("status", statusSelect.value);
+        return params;
+    }
+
+    async function fetchAndRenderItems() {
+        if (activeController) {
+            activeController.abort();
+        }
+        activeController = new AbortController();
+
+        const params = buildQueryParams();
+        const qs = params.toString();
+        const apiUrl = qs ? `/api/items/?${qs}` : "/api/items/";
+        const browserUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+        window.history.replaceState(null, "", browserUrl);
+        updateClearButtonVisibility();
+
+        gridWrapper.classList.add("is-loading");
+
+        try {
+            const response = await fetch(apiUrl, {
+                headers: { "Accept": "application/json" },
+                signal: activeController.signal,
+            });
+            if (!response.ok) {
+                throw new Error("Failed to load items.");
+            }
+            const data = await response.json();
+            const count = data.count || 0;
+            countLabel.textContent = `Showing ${count} item${count === 1 ? "" : "s"}`;
+
+            if (data.items && data.items.length > 0) {
+                gridWrapper.innerHTML = `<div class="row g-3" id="items-grid">${data.items.map(renderItemCard).join("")}</div>`;
+            } else {
+                gridWrapper.innerHTML = `
+                    <div class="portal-card p-5 text-center">
+                        <i class="bi bi-inbox fs-1 text-muted opacity-50"></i>
+                        <h2 class="h6 fw-semibold mt-3 mb-1" style="color: var(--ua-navy);">No matching items found</h2>
+                        <p class="text-muted small mb-3">Try adjusting or clearing your search and filter criteria.</p>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-empty-clear">Clear Filters</button>
+                    </div>
+                `;
+                const emptyClear = document.getElementById("btn-empty-clear");
+                if (emptyClear) {
+                    emptyClear.addEventListener("click", resetFilters);
+                }
+            }
+        } catch (err) {
+            if (err.name !== "AbortError") {
+                showFeedback("Unable to refresh items right now. Please try again.", "danger");
+            }
+        } finally {
+            gridWrapper.classList.remove("is-loading");
+        }
+    }
+
+    function resetFilters() {
+        searchInput.value = "";
+        categorySelect.value = "";
+        reportTypeSelect.value = "";
+        statusSelect.value = "";
+        fetchAndRenderItems();
+    }
+
+    filterForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        fetchAndRenderItems();
+    });
+
+    searchInput.addEventListener("input", function () {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(fetchAndRenderItems, 220);
+    });
+
+    [categorySelect, reportTypeSelect, statusSelect].forEach(function (selectEl) {
+        selectEl.addEventListener("change", fetchAndRenderItems);
+    });
+
+    clearBtn.addEventListener("click", resetFilters);
+
+    // Event delegation for asynchronous "Mark Returned" button
+    gridWrapper.addEventListener("click", async function (e) {
+        const button = e.target.closest(".btn-mark-returned");
+        if (!button) {
+            return;
+        }
+
+        const itemId = button.dataset.itemId;
+        const trackingCode = button.dataset.trackingCode || "";
+        const originalHtml = button.innerHTML;
+        button.disabled = true;
+        button.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Updating...`;
+
+        try {
+            const response = await fetch(`/api/items/${itemId}/`, {
+                method: "PATCH",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": getCsrfToken(),
+                    "Accept": "application/json",
+                },
+                body: JSON.stringify({ status: "RETURNED" }),
+            });
+            const payload = await response.json();
+
+            if (!response.ok) {
+                throw new Error(payload.error || "Could not update item status.");
+            }
+
+            const card = gridWrapper.querySelector(`[data-item-card="${itemId}"]`);
+            if (card) {
+                const badge = card.querySelector("[data-status-badge]");
+                if (badge) {
+                    badge.className = "badge text-bg-success";
+                    badge.textContent = "Returned";
+                }
+                button.remove();
+            }
+
+            showFeedback(`Item ${trackingCode} marked as Returned.`, "success");
+        } catch (err) {
+            button.disabled = false;
+            button.innerHTML = originalHtml;
+            showFeedback(err.message || "Failed to update status.", "danger");
+        }
+    });
+});
+</script>
+{% endblock %}

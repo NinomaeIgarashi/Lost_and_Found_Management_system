@@ -1,0 +1,162 @@
+{% extends "portal/base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h1 class="h4 fw-semibold mb-1" style="color: var(--ua-navy);">Campus Lost &amp; Found Dashboard</h1>
+        <p class="text-muted small mb-0">University of the Assumption overview for <strong>{{ user.username }}</strong></p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'item_list' %}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-search me-1"></i>Browse Items
+        </a>
+        <a href="{% url 'item_create' %}" class="btn btn-navy btn-sm">
+            <i class="bi bi-plus-circle me-1"></i>Report New Item
+        </a>
+    </div>
+</div>
+
+<!-- 4 Clean White KPI Cards with Thin Colored Left Borders -->
+<div class="row g-3 mb-4">
+    <div class="col-12 col-sm-6 col-lg-3">
+        <div class="portal-card kpi-border-navy p-3 h-100">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="text-muted small fw-medium">Total Items</div>
+                    <div class="h3 fw-bold mb-0 mt-1" style="color: var(--ua-navy);">{{ total_items }}</div>
+                </div>
+                <i class="bi bi-box-seam fs-4 text-secondary opacity-75"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-lg-3">
+        <div class="portal-card kpi-border-gold p-3 h-100">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="text-muted small fw-medium">Unclaimed Items</div>
+                    <div class="h3 fw-bold mb-0 mt-1" style="color: var(--ua-navy);">{{ unclaimed_items }}</div>
+                </div>
+                <i class="bi bi-exclamation-circle fs-4" style="color: var(--ua-gold);"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-lg-3">
+        <div class="portal-card kpi-border-blue p-3 h-100">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="text-muted small fw-medium">Pending Claims</div>
+                    <div class="h3 fw-bold mb-0 mt-1" style="color: var(--ua-navy);">{{ pending_claims }}</div>
+                </div>
+                <i class="bi bi-hourglass-split fs-4 text-primary opacity-75"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-lg-3">
+        <div class="portal-card kpi-border-green p-3 h-100">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="text-muted small fw-medium">Returned Items</div>
+                    <div class="h3 fw-bold mb-0 mt-1" style="color: var(--ua-navy);">{{ returned_items }}</div>
+                </div>
+                <i class="bi bi-check-circle fs-4 text-success opacity-75"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Quick Actions Strip -->
+<div class="portal-card p-3 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="small text-muted">
+            <i class="bi bi-lightning-charge me-1" style="color: var(--ua-gold);"></i>
+            <strong class="text-dark">Quick Actions:</strong> Report a found/lost item or search active campus reports.
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'item_create' %}" class="btn btn-navy btn-sm">
+                <i class="bi bi-plus-lg me-1"></i>Report Lost/Found Item
+            </a>
+            <a href="{% url 'item_list' %}?status=UNCLAIMED" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-funnel me-1"></i>Unclaimed Only
+            </a>
+            <a href="{% url 'item_list' %}?report_type=FOUND" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-bag-check me-1"></i>Found Items
+            </a>
+            {% if user.is_staff %}
+                <a href="{% url 'admin:index' %}" class="btn btn-outline-dark btn-sm">
+                    <i class="bi bi-gear me-1"></i>Django Admin
+                </a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Recent Items Table -->
+<div class="portal-card portal-card-accent p-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="h6 fw-semibold mb-0" style="color: var(--ua-navy);">Recent Lost &amp; Found Items</h2>
+        <a href="{% url 'item_list' %}" class="small text-decoration-none fw-medium" style="color: var(--ua-navy);">
+            View all items <i class="bi bi-arrow-right ms-1"></i>
+        </a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Tracking Code</th>
+                    <th>Title</th>
+                    <th>Category</th>
+                    <th>Location</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Date</th>
+                    <th class="text-end">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in recent_items %}
+                    <tr>
+                        <td><code>{{ item.tracking_code }}</code></td>
+                        <td>
+                            <a href="{% url 'item_detail' item.pk %}" class="fw-medium text-decoration-none" style="color: var(--ua-navy);">
+                                {{ item.title }}
+                            </a>
+                        </td>
+                        <td>{{ item.category.name }}</td>
+                        <td>{{ item.location }}</td>
+                        <td>
+                            {% if item.report_type == 'FOUND' %}
+                                <span class="badge text-bg-primary">Found</span>
+                            {% else %}
+                                <span class="badge text-bg-secondary">Lost</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if item.status == 'RETURNED' %}
+                                <span class="badge text-bg-success">Returned</span>
+                            {% elif item.status == 'PENDING' %}
+                                <span class="badge text-bg-warning text-dark">Claim Pending</span>
+                            {% else %}
+                                <span class="badge text-bg-light text-dark border">Unclaimed</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-muted">{{ item.date_reported|date:"M d, Y" }}</td>
+                        <td class="text-end">
+                            <a href="{% url 'item_detail' item.pk %}" class="btn btn-outline-secondary btn-sm">
+                                View
+                            </a>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="8" class="text-center text-muted py-4">
+                            No items reported yet. <a href="{% url 'item_create' %}">Report the first item</a>.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
